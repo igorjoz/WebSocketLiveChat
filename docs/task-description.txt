@@ -1,0 +1,3 @@
+Zadanie: websocket
+
+Zaprezentowac w prostej aplikacji dzialanie websocket.

@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebSocket Live Chat</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <!-- Login Screen -->
+    <div id="login-screen" class="screen">
+        <div class="login-container">
+            <h1>WebSocket Live&nbsp;Chat</h1>
+            <p>WebSocket demonstration</p>
+            <form id="login-form">
+                <input type="text" id="username-input" placeholder="Enter your nickname..." maxlength="20" required>
+                <button type="submit">Join chat</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Chat Screen -->
+    <div id="chat-screen" class="screen hidden">
+        <div class="chat-container">
+            <!-- Sidebar with users -->
+            <aside class="sidebar">
+                <h2>Online users</h2>
+                <ul id="user-list"></ul>
+            </aside>
+
+            <!-- Main chat area -->
+            <main class="chat-main">
+                <header class="chat-header">
+                    <h1>Live Chat</h1>
+                    <span id="connection-status" class="status connected">●&nbsp;Connected</span>
+                </header>
+
+                <div id="messages" class="messages"></div>
+
+                <form id="message-form" class="message-form">
+                    <input type="text" id="message-input" placeholder="Type a message..." maxlength="500" autocomplete="off">
+                    <button type="submit">Send</button>
+                </form>
+            </main>
+        </div>
+    </div>
+
+    <script>
+        // DOM elements
+        const loginScreen = document.getElementById('login-screen');
+        const chatScreen = document.getElementById('chat-screen');
+        const loginForm = document.getElementById('login-form');
+        const usernameInput = document.getElementById('username-input');
+        const messageForm = document.getElementById('message-form');
+        const messageInput = document.getElementById('message-input');
+        const messagesDiv = document.getElementById('messages');
+        const userList = document.getElementById('user-list');
+        const connectionStatus = document.getElementById('connection-status');
+
+        let ws = null;
+        let currentUsername = '';
+
+        // Connect to WebSocket server
+        function connect() {
+            const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            const wsUrl = `${protocol}//${window.location.host}`;
+            
+            ws = new WebSocket(wsUrl);
+
+            ws.onopen = () => {
+                console.log('Connected to WebSocket server');
+                updateConnectionStatus(true);
+            };
+
+            ws.onmessage = (event) => {
+                const data = JSON.parse(event.data);
+                handleMessage(data);
+            };
+
+            ws.onclose = () => {
+                console.log('Disconnected from WebSocket server');
+                updateConnectionStatus(false);
+                // Try to reconnect after 3 seconds
+                setTimeout(connect, 3000);
+            };
+
+            ws.onerror = (error) => {
+                console.error('WebSocket error:', error);
+            };
+        }
+
+        // Handle incoming messages
+        function handleMessage(data) {
+            switch (data.type) {
+                case 'joined':
+                    currentUsername = data.username;
+                    loginScreen.classList.add('hidden');
+                    chatScreen.classList.remove('hidden');
+                    messageInput.focus();
+                    break;
+
+                case 'error':
+                    alert(data.message);
+                    break;
+
+                case 'userList':
+                    updateUserList(data.users);
+                    break;
+
+                case 'userJoined':
+                    addSystemMessage(`${data.username} joined the chat`, data.timestamp);
+                    addUserToList(data.username);
+                    break;
+
+                case 'userLeft':
+                    addSystemMessage(`${data.username} left the chat`, data.timestamp);
+                    removeUserFromList(data.username);
+                    break;
+
+                case 'message':
+                    addChatMessage(data.username, data.text, data.timestamp);
+                    break;
+            }
+        }
+
+        // Send message to server
+        function send(data) {
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify(data));
+            }
+        }
+
+        // Update connection status indicator
+        function updateConnectionStatus(connected) {
+            if (connected) {
+                connectionStatus.textContent = '● Connected';
+                connectionStatus.className = 'status connected';
+            } else {
+                connectionStatus.textContent = '● Disconnected';
+                connectionStatus.className = 'status disconnected';
+            }
+        }
+
+        // Update user list
+        function updateUserList(users) {
+            userList.innerHTML = '';
+            users.forEach(username => addUserToList(username));
+        }
+
+        // Add user to list
+        function addUserToList(username) {
+            // Check if user already in list
+            if (document.querySelector(`[data-username="${username}"]`)) return;
+            
+            const li = document.createElement('li');
+            li.textContent = username;
+            li.dataset.username = username;
+            if (username === currentUsername) {
+                li.classList.add('current-user');
+            }
+            userList.appendChild(li);
+        }
+
+        // Remove user from list
+        function removeUserFromList(username) {
+            const li = document.querySelector(`[data-username="${username}"]`);
+            if (li) li.remove();
+        }
+
+        // Add chat message
+        function addChatMessage(username, text, timestamp) {
+            const div = document.createElement('div');
+            div.className = 'message';
+            if (username === currentUsername) {
+                div.classList.add('own-message');
+            }
+
+            div.innerHTML = `
+                <div class="message-header">
+                    <span class="message-username">${escapeHtml(username)}</span>
+                    <span class="message-time">${timestamp}</span>
+                </div>
+                <div class="message-text">${escapeHtml(text)}</div>
+            `;
+
+            messagesDiv.appendChild(div);
+            scrollToBottom();
+        }
+
+        // Add system message (join/leave)
+        function addSystemMessage(text, timestamp) {
+            const div = document.createElement('div');
+            div.className = 'message system-message';
+            div.innerHTML = `
+                <span class="message-time">${timestamp}</span>
+                <span>${escapeHtml(text)}</span>
+            `;
+
+            messagesDiv.appendChild(div);
+            scrollToBottom();
+        }
+
+        // Scroll messages to bottom
+        function scrollToBottom() {
+            messagesDiv.scrollTop = messagesDiv.scrollHeight;
+        }
+
+        // Escape HTML to prevent XSS
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // Event listeners
+        loginForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const username = usernameInput.value.trim();
+            if (username) {
+                send({ type: 'join', username });
+            }
+        });
+
+        messageForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const text = messageInput.value.trim();
+            if (text) {
+                send({ type: 'message', text });
+                messageInput.value = '';
+            }
+        });
+
+        // Start connection
+        connect();
+    </script>
+</body>
+</html>
